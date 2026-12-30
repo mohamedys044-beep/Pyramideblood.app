@@ -1,0 +1,743 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'mohamedys044@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRadioConfig(data) {
+      return data.enabledCoteDIvoireOnly == true
+        && data.callCostFcfa == 100
+        && data.radioPhoneNumber is string
+        && data.radioPhoneNumber.size() >= 6
+        && data.radioPhoneNumber.size() <= 40
+        && data.maleVoiceId in ['gabriel_cosmo', 'lemoronaba']
+        && data.femaleVoiceId in ['la_djadja', 'sali_skinny']
+        && data.adCount is number
+        && data.adCount >= 0
+        && data.adCount <= 10
+        && data.adSpots is list
+        && data.adSpots.size() <= 10
+        && (data.adSpots.size() == 0 || (data.adSpots[0] is map && data.adSpots[0].title is string && data.adSpots[0].audioUrl is string))
+        && (!('dailyCoverUrl' in data) || (data.dailyCoverUrl is string && data.dailyCoverUrl.size() <= 200000))
+        && (!('dailyCoverTitle' in data) || (data.dailyCoverTitle is string && data.dailyCoverTitle.size() <= 140))
+        && (!('programAudioTracks' in data) || (
+          data.programAudioTracks is list
+          && data.programAudioTracks.size() <= 30
+          && (data.programAudioTracks.size() == 0 || (
+            data.programAudioTracks[0] is map
+            && data.programAudioTracks[0].title is string
+            && data.programAudioTracks[0].audioUrl is string
+          ))
+        ))
+        && (!('scriptPrompt' in data) || (data.scriptPrompt is string && data.scriptPrompt.size() <= 2000))
+        && data.animationScript is string
+        && data.animationScript.size() <= 8000;
+    }
+
+    match /appConfig/platform {
+      allow get: if true;
+      allow create, update: if isAdmin()
+        && request.resource.data.updatedAt == request.time
+        && (!('themeAnimationUrl' in request.resource.data) || (request.resource.data.themeAnimationUrl is string && request.resource.data.themeAnimationUrl.size() <= 200000))
+        && (!('themeAnimationName' in request.resource.data) || (request.resource.data.themeAnimationName is string && request.resource.data.themeAnimationName.size() <= 140))
+        && (!('themeAnimationType' in request.resource.data) || request.resource.data.themeAnimationType in ['none', 'image', 'video'])
+        && (!('hiddenPromoIds' in request.resource.data) || (request.resource.data.hiddenPromoIds is list && request.resource.data.hiddenPromoIds.size() <= 30));
+      allow delete: if false;
+    }
+
+    match /appConfig/finance {
+      allow get: if isAdmin();
+      allow create, update: if isAdmin() && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /appConfig/radioPy {
+      allow get: if true;
+      allow create, update: if isAdmin()
+        && isValidRadioConfig(request.resource.data)
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if request.auth != null;
+      allow list: if isAdmin() || (request.auth != null && resource.data.uid == request.auth.uid);
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.uid == userId
+        && request.resource.data.accountType in ['fan', 'artist', 'organizer']
+        && request.resource.data.storageLimitBytes == 2147483648
+        && request.resource.data.storageUsedBytes == 0
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if request.auth != null
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          isAdmin() ||
+          (request.auth.uid == userId && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'displayName', 'firstName', 'lastName', 'country', 'photoUrl', 'notificationsEnabled',
+            'accountType', 'adFreeUntil', 'storageLimitBytes', 'storageUsedBytes', 'updatedAt'
+          ]))
+        );
+      allow delete: if request.auth != null && (request.auth.uid == userId || isAdmin());
+    }
+
+    match /users/{userId}/private/info {
+      allow get: if (request.auth != null && request.auth.uid == userId) || isAdmin();
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.uid == userId
+        && request.resource.data.acceptedTerms == true
+        && request.resource.data.updatedAt == request.time;
+      allow update: if request.auth != null
+        && (request.auth.uid == userId || isAdmin())
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['addressId', 'birthDate', 'conditionsHash', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if request.auth != null && (request.auth.uid == userId || isAdmin());
+    }
+
+    match /users/{userId}/library/{itemId} {
+      allow get, list: if (request.auth != null && request.auth.uid == userId) || isAdmin();
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.id == itemId
+        && request.resource.data.uid == userId
+        && request.resource.data.workType in ['single', 'mixtape', 'album', 'clip']
+        && request.resource.data.purchasedAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['archived', 'isFavorite', 'updatedAt']);
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/follows/{pageId} {
+      allow get, list: if (request.auth != null && request.auth.uid == userId) || isAdmin();
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.uid == userId
+        && request.resource.data.pageId == pageId
+        && request.resource.data.createdAt == request.time;
+      allow delete: if request.auth != null && request.auth.uid == userId;
+      allow update: if false;
+    }
+
+    match /users/{userId}/notifications/{notifId} {
+      allow get, list: if (request.auth != null && request.auth.uid == userId) || isAdmin();
+      allow create: if request.auth != null
+        && (request.auth.uid == userId || isAdmin())
+        && request.resource.data.uid == userId
+        && request.resource.data.createdAt == request.time;
+      allow update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/superfanBadges/{artistId} {
+      allow get, list: if request.auth != null && (request.auth.uid == userId || isAdmin());
+      allow create, update: if request.auth != null && (
+        isAdmin() ||
+        get(/databases/$(database)/documents/artistPages/$(artistId)).data.ownerId == request.auth.uid
+      );
+      allow delete: if request.auth != null && (
+        isAdmin() ||
+        request.auth.uid == userId ||
+        get(/databases/$(database)/documents/artistPages/$(artistId)).data.ownerId == request.auth.uid
+      );
+    }
+
+    match /artistPages/{artistId} {
+      allow get, list: if resource.data.eligibilityStatus == 'approved'
+        || (request.auth != null && resource.data.ownerId == request.auth.uid)
+        || isAdmin();
+      allow create: if request.auth != null
+        && isValidId(artistId)
+        && request.resource.data.id == artistId
+        && request.resource.data.ownerId == request.auth.uid
+        && (request.resource.data.artistSharePercent + request.resource.data.productionSharePercent == 100)
+        && (!('artistPayoutChannel' in request.resource.data) || request.resource.data.artistPayoutChannel in ['orange_money_payout', 'mtn_momo_payout', 'moov_money_payout', 'wave_payout', 'tmoney_payout', 'flooz_payout', 'telecel_cash_payout', 'airtel_money_payout', 'mpesa_payout', 'opay_payout'])
+        && (!('productionPayoutChannel' in request.resource.data) || request.resource.data.productionPayoutChannel in ['orange_money_payout', 'mtn_momo_payout', 'moov_money_payout', 'wave_payout', 'tmoney_payout', 'flooz_payout', 'telecel_cash_payout', 'airtel_money_payout', 'mpesa_payout', 'opay_payout'])
+        && (!('payoutMode' in request.resource.data) || request.resource.data.payoutMode in ['direct', 'scheduled'])
+        && (!('scheduledPayoutAmountFcfa' in request.resource.data) || (request.resource.data.scheduledPayoutAmountFcfa is number && request.resource.data.scheduledPayoutAmountFcfa >= 0 && request.resource.data.scheduledPayoutAmountFcfa <= 100000000))
+        && (!('bannerUrl' in request.resource.data) || (request.resource.data.bannerUrl is string && request.resource.data.bannerUrl.size() <= 200000))
+        && (!('accentColor' in request.resource.data) || (request.resource.data.accentColor is string && (request.resource.data.accentColor == '' || request.resource.data.accentColor.matches('^#[0-9A-Fa-f]{6}$'))))
+        && (!('secondaryColor' in request.resource.data) || (request.resource.data.secondaryColor is string && (request.resource.data.secondaryColor == '' || request.resource.data.secondaryColor.matches('^#[0-9A-Fa-f]{6}$'))))
+        && (!('designThemeId' in request.resource.data) || (request.resource.data.designThemeId is string && request.resource.data.designThemeId in ['', 'pyramide_classique', 'halloween', 'zombie', 'volcan', 'neige', 'foret_tropicale', 'nature', 'gang', 'money', 'sport', 'barcelone_fc', 'real_madrid_fc', 'pyramide_blood', 'desert', 'ocean', 'pirate', 'simpson', 'formule_1', 'demon', 'animaux', 'tropical', 'pyramide_egypte', 'france_paris', 'bresil_rio', 'usa_new_york', 'japon_tokyo', 'angleterre_london', 'cote_divoire_abidjan']))
+        && (!('designThemeMode' in request.resource.data) || request.resource.data.designThemeMode in ['day', 'night'])
+        && (!('designYear' in request.resource.data) || request.resource.data.designYear is number)
+        && (!('artistRegime' in request.resource.data) || request.resource.data.artistRegime in ['label', 'independent'])
+        && (!('rightsDeclarationCompleted' in request.resource.data) || request.resource.data.rightsDeclarationCompleted is bool)
+        && (!('rightsDeclarationRef' in request.resource.data) || (request.resource.data.rightsDeclarationRef is string && request.resource.data.rightsDeclarationRef.size() <= 80))
+        && (!('copyrightContractAccepted' in request.resource.data) || request.resource.data.copyrightContractAccepted is bool)
+        && (!('copyrightIdType' in request.resource.data) || request.resource.data.copyrightIdType in ['CNI', 'PASSPORT', 'RCCM', 'OTHER'])
+        && (!('copyrightIdNumber' in request.resource.data) || (request.resource.data.copyrightIdNumber is string && request.resource.data.copyrightIdNumber.size() <= 80))
+        && (!('copyrightContractSignature' in request.resource.data) || (request.resource.data.copyrightContractSignature is string && request.resource.data.copyrightContractSignature.size() <= 140))
+        && (!('pyramidePartnerActive' in request.resource.data) || request.resource.data.pyramidePartnerActive is bool)
+        && (!('pyramideFeePercent' in request.resource.data) || (request.resource.data.pyramideFeePercent is number && request.resource.data.pyramideFeePercent >= 0 && request.resource.data.pyramideFeePercent <= 10))
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if request.auth != null
+        && isValidId(artistId)
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.ownerId == resource.data.ownerId
+        && (request.resource.data.artistSharePercent + request.resource.data.productionSharePercent == 100)
+        && (!('artistPayoutChannel' in request.resource.data) || request.resource.data.artistPayoutChannel in ['orange_money_payout', 'mtn_momo_payout', 'moov_money_payout', 'wave_payout', 'tmoney_payout', 'flooz_payout', 'telecel_cash_payout', 'airtel_money_payout', 'mpesa_payout', 'opay_payout'])
+        && (!('productionPayoutChannel' in request.resource.data) || request.resource.data.productionPayoutChannel in ['orange_money_payout', 'mtn_momo_payout', 'moov_money_payout', 'wave_payout', 'tmoney_payout', 'flooz_payout', 'telecel_cash_payout', 'airtel_money_payout', 'mpesa_payout', 'opay_payout'])
+        && (!('payoutMode' in request.resource.data) || request.resource.data.payoutMode in ['direct', 'scheduled'])
+        && (!('scheduledPayoutAmountFcfa' in request.resource.data) || (request.resource.data.scheduledPayoutAmountFcfa is number && request.resource.data.scheduledPayoutAmountFcfa >= 0 && request.resource.data.scheduledPayoutAmountFcfa <= 100000000))
+        && (!('bannerUrl' in request.resource.data) || (request.resource.data.bannerUrl is string && request.resource.data.bannerUrl.size() <= 200000))
+        && (!('accentColor' in request.resource.data) || (request.resource.data.accentColor is string && (request.resource.data.accentColor == '' || request.resource.data.accentColor.matches('^#[0-9A-Fa-f]{6}$'))))
+        && (!('secondaryColor' in request.resource.data) || (request.resource.data.secondaryColor is string && (request.resource.data.secondaryColor == '' || request.resource.data.secondaryColor.matches('^#[0-9A-Fa-f]{6}$'))))
+        && (!('designThemeId' in request.resource.data) || (request.resource.data.designThemeId is string && request.resource.data.designThemeId in ['', 'pyramide_classique', 'halloween', 'zombie', 'volcan', 'neige', 'foret_tropicale', 'nature', 'gang', 'money', 'sport', 'barcelone_fc', 'real_madrid_fc', 'pyramide_blood', 'desert', 'ocean', 'pirate', 'simpson', 'formule_1', 'demon', 'animaux', 'tropical', 'pyramide_egypte', 'france_paris', 'bresil_rio', 'usa_new_york', 'japon_tokyo', 'angleterre_london', 'cote_divoire_abidjan']))
+        && (!('designThemeMode' in request.resource.data) || request.resource.data.designThemeMode in ['day', 'night'])
+        && (!('designYear' in request.resource.data) || request.resource.data.designYear is number)
+        && (!('artistRegime' in request.resource.data) || request.resource.data.artistRegime in ['label', 'independent'])
+        && (!('rightsDeclarationCompleted' in request.resource.data) || request.resource.data.rightsDeclarationCompleted is bool)
+        && (!('rightsDeclarationRef' in request.resource.data) || (request.resource.data.rightsDeclarationRef is string && request.resource.data.rightsDeclarationRef.size() <= 80))
+        && (!('copyrightContractAccepted' in request.resource.data) || request.resource.data.copyrightContractAccepted is bool)
+        && (!('copyrightIdType' in request.resource.data) || request.resource.data.copyrightIdType in ['CNI', 'PASSPORT', 'RCCM', 'OTHER'])
+        && (!('copyrightIdNumber' in request.resource.data) || (request.resource.data.copyrightIdNumber is string && request.resource.data.copyrightIdNumber.size() <= 80))
+        && (!('copyrightContractSignature' in request.resource.data) || (request.resource.data.copyrightContractSignature is string && request.resource.data.copyrightContractSignature.size() <= 140))
+        && (!('pyramidePartnerActive' in request.resource.data) || request.resource.data.pyramidePartnerActive is bool)
+        && (!('pyramideFeePercent' in request.resource.data) || (request.resource.data.pyramideFeePercent is number && request.resource.data.pyramideFeePercent >= 0 && request.resource.data.pyramideFeePercent <= 10))
+        && request.resource.data.updatedAt == request.time
+        && (
+          isAdmin() ||
+          resource.data.ownerId == request.auth.uid ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'streamsCount', 'salesCount', 'viewsCount', 'likesCount', 'followersCount', 'updatedAt'
+          ])
+        );
+      allow delete: if request.auth != null && (isAdmin() || resource.data.ownerId == request.auth.uid);
+    }
+
+    match /artistPages/{artistId}/legal/contract {
+      allow get: if isAdmin() || (request.auth != null && get(/databases/$(database)/documents/artistPages/$(artistId)).data.ownerId == request.auth.uid);
+      allow create, update: if request.auth != null
+        && isValidId(artistId)
+        && request.resource.data.artistId == artistId
+        && request.resource.data.ownerId == request.auth.uid
+        && (request.resource.data.artistSharePercent + request.resource.data.prodSharePercent == 100)
+        && (!('artistRegime' in request.resource.data) || request.resource.data.artistRegime in ['label', 'independent'])
+        && (!('artistPayoutChannel' in request.resource.data) || request.resource.data.artistPayoutChannel in ['orange_money_payout', 'mtn_momo_payout', 'moov_money_payout', 'wave_payout', 'tmoney_payout', 'flooz_payout', 'telecel_cash_payout', 'airtel_money_payout', 'mpesa_payout', 'opay_payout'])
+        && (!('prodPayoutChannel' in request.resource.data) || request.resource.data.prodPayoutChannel in ['orange_money_payout', 'mtn_momo_payout', 'moov_money_payout', 'wave_payout', 'tmoney_payout', 'flooz_payout', 'telecel_cash_payout', 'airtel_money_payout', 'mpesa_payout', 'opay_payout'])
+        && (!('payoutMode' in request.resource.data) || request.resource.data.payoutMode in ['direct', 'scheduled'])
+        && (!('scheduledPayoutAmountFcfa' in request.resource.data) || (request.resource.data.scheduledPayoutAmountFcfa is number && request.resource.data.scheduledPayoutAmountFcfa >= 0 && request.resource.data.scheduledPayoutAmountFcfa <= 100000000))
+        && (!('copyrightContractAccepted' in request.resource.data) || request.resource.data.copyrightContractAccepted is bool)
+        && (!('copyrightIdType' in request.resource.data) || request.resource.data.copyrightIdType in ['CNI', 'PASSPORT', 'RCCM', 'OTHER'])
+        && (!('copyrightIdNumber' in request.resource.data) || (request.resource.data.copyrightIdNumber is string && request.resource.data.copyrightIdNumber.size() <= 80))
+        && (!('copyrightContractSignature' in request.resource.data) || (request.resource.data.copyrightContractSignature is string && request.resource.data.copyrightContractSignature.size() <= 140))
+        && (!('pyramidePartnerActive' in request.resource.data) || request.resource.data.pyramidePartnerActive is bool)
+        && (!('pyramideFeePercent' in request.resource.data) || (request.resource.data.pyramideFeePercent is number && request.resource.data.pyramideFeePercent >= 0 && request.resource.data.pyramideFeePercent <= 10))
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if request.auth != null && (isAdmin() || get(/databases/$(database)/documents/artistPages/$(artistId)).data.ownerId == request.auth.uid);
+    }
+
+    match /artistPages/{artistId}/rightsDeclarations/{declarationId} {
+      allow get, list: if isAdmin() || (request.auth != null && get(/databases/$(database)/documents/artistPages/$(artistId)).data.ownerId == request.auth.uid);
+      allow create: if request.auth != null
+        && isValidId(declarationId)
+        && request.resource.data.artistId == artistId
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.dossier_ref is string
+        && request.resource.data.dossier_ref.matches('^PY-[0-9]{4}-[A-Z0-9-]+$')
+        && request.resource.data.artist_regime in ['label', 'independent']
+        && request.resource.data.status in ['pending_review', 'approved', 'suspended_dispute', 'rejected']
+        && (isAdmin() || request.resource.data.status == 'pending_review')
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if request.auth != null
+        && isValidId(declarationId)
+        && request.resource.data.artistId == artistId
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.status in ['pending_review', 'approved', 'suspended_dispute', 'rejected']
+        && (
+          isAdmin() ||
+          (
+            resource.data.ownerId == request.auth.uid
+            && request.resource.data.ownerId == resource.data.ownerId
+            && request.resource.data.status == resource.data.status
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /artistPages/{artistId}/featuringProofs/{proofId} {
+      allow get, list: if isAdmin() || (request.auth != null && get(/databases/$(database)/documents/artistPages/$(artistId)).data.ownerId == request.auth.uid);
+      allow create: if request.auth != null
+        && isValidId(proofId)
+        && get(/databases/$(database)/documents/artistPages/$(artistId)).data.ownerId == request.auth.uid
+        && request.resource.data.keys().hasAll([
+          'id', 'artistId', 'ownerId', 'artistName', 'projectTitle',
+          'featuredArtistName', 'fileName', 'fileUrl', 'mimeType',
+          'sizeBytes', 'status', 'createdAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'id', 'artistId', 'ownerId', 'artistName', 'dossierRef',
+          'projectTitle', 'featuredArtistName', 'note', 'fileName',
+          'fileUrl', 'mimeType', 'sizeBytes', 'status', 'createdAt'
+        ])
+        && request.resource.data.id == proofId
+        && request.resource.data.artistId == artistId
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.artistName is string
+        && request.resource.data.artistName.size() <= 120
+        && request.resource.data.projectTitle is string
+        && request.resource.data.projectTitle.size() >= 1
+        && request.resource.data.projectTitle.size() <= 160
+        && request.resource.data.featuredArtistName is string
+        && request.resource.data.featuredArtistName.size() >= 1
+        && request.resource.data.featuredArtistName.size() <= 160
+        && (!('dossierRef' in request.resource.data) || (request.resource.data.dossierRef is string && request.resource.data.dossierRef.size() <= 80))
+        && (!('note' in request.resource.data) || (request.resource.data.note is string && request.resource.data.note.size() <= 1000))
+        && request.resource.data.fileName is string
+        && request.resource.data.fileName.size() >= 1
+        && request.resource.data.fileName.size() <= 200
+        && request.resource.data.fileUrl is string
+        && request.resource.data.fileUrl.size() >= 1
+        && request.resource.data.fileUrl.size() <= 1000
+        && request.resource.data.mimeType is string
+        && request.resource.data.mimeType.size() <= 100
+        && request.resource.data.sizeBytes is number
+        && request.resource.data.sizeBytes > 0
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status in ['pending', 'verified', 'rejected'];
+      allow delete: if isAdmin();
+    }
+
+    match /artistPages/{artistId}/productionChanges/{changeId} {
+      allow get, list: if isAdmin() || (request.auth != null && get(/databases/$(database)/documents/artistPages/$(artistId)).data.ownerId == request.auth.uid);
+      allow create: if request.auth != null
+        && request.resource.data.artistId == artistId
+        && request.resource.data.ownerId == request.auth.uid
+        && (request.resource.data.newArtistSharePercent + request.resource.data.newProdSharePercent == 100)
+        && request.resource.data.createdAt == request.time;
+      allow update: if false;
+      allow delete: if request.auth != null && (isAdmin() || resource.data.ownerId == request.auth.uid);
+    }
+
+    match /artistPages/{artistId}/posts/{postId} {
+      allow get, list: if request.auth != null;
+      allow create: if request.auth != null
+        && request.resource.data.artistId == artistId
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if request.auth != null
+        && request.resource.data.updatedAt == request.time
+        && (
+          isAdmin() ||
+          resource.data.ownerId == request.auth.uid ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount', 'viewsCount', 'commentsCount', 'sharesCount', 'updatedAt'])
+        );
+      allow delete: if request.auth != null && (isAdmin() || resource.data.ownerId == request.auth.uid);
+    }
+
+    match /artistPages/{artistId}/posts/{postId}/comments/{commentId} {
+      allow get, list: if request.auth != null;
+      allow create: if request.auth != null
+        && request.resource.data.postId == postId
+        && request.resource.data.artistId == artistId
+        && request.resource.data.authorUid == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if request.auth != null && (
+        isAdmin() ||
+        (resource.data.authorUid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['content', 'editedAt'])
+          && request.resource.data.content is string
+          && request.resource.data.content.size() >= 1
+          && request.resource.data.content.size() <= 600
+          && request.resource.data.editedAt == request.time) ||
+        (get(/databases/$(database)/documents/artistPages/$(artistId)).data.ownerId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['artistReply', 'repliedAt']))
+      );
+      allow delete: if request.auth != null && (isAdmin() || resource.data.authorUid == request.auth.uid);
+    }
+
+    match /artistPages/{artistId}/stories/{storyId} {
+      allow get, list: if isAdmin()
+        || (request.auth != null && get(/databases/$(database)/documents/artistPages/$(artistId)).data.ownerId == request.auth.uid)
+        || (request.auth != null && exists(/databases/$(database)/documents/users/$(request.auth.uid)/follows/$(artistId)));
+      allow create: if request.auth != null
+        && request.resource.data.artistId == artistId
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if request.auth != null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount'])
+        && request.resource.data.likesCount is number
+        && request.resource.data.likesCount >= 0;
+      allow delete: if request.auth != null && (isAdmin() || resource.data.ownerId == request.auth.uid);
+
+      // Mentions J'aime : compteur public sur la story, liste nominative strictement réservée au propriétaire artiste & PY bLOOd
+      match /likes/{userId} {
+        allow get: if request.auth != null && (
+          isAdmin()
+          || request.auth.uid == userId
+          || get(/databases/$(database)/documents/artistPages/$(artistId)).data.ownerId == request.auth.uid
+        );
+        allow list: if request.auth != null && (
+          isAdmin()
+          || get(/databases/$(database)/documents/artistPages/$(artistId)).data.ownerId == request.auth.uid
+        );
+        allow create: if request.auth != null
+          && request.auth.uid == userId
+          && request.resource.data.uid == userId
+          && request.resource.data.storyId == storyId
+          && request.resource.data.artistId == artistId
+          && request.resource.data.displayName is string
+          && request.resource.data.displayName.size() >= 1
+          && request.resource.data.displayName.size() <= 100
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if request.auth != null && (isAdmin() || request.auth.uid == userId);
+      }
+    }
+
+    match /artistPages/{artistId}/fans/{fanUid} {
+      allow get, list: if isAdmin()
+        || (request.auth != null && request.auth.uid == fanUid)
+        || (request.auth != null && get(/databases/$(database)/documents/artistPages/$(artistId)).data.ownerId == request.auth.uid);
+      allow create: if request.auth != null
+        && request.auth.uid == fanUid
+        && request.resource.data.artistId == artistId
+        && request.resource.data.fanUid == fanUid
+        && request.resource.data.createdAt == request.time;
+      allow update: if request.auth != null && (
+        isAdmin() ||
+        (request.auth.uid == fanUid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['purchasesCount', 'likesCount', 'streamsCount', 'commentsCount', 'sharesCount', 'fanName', 'country', 'updatedAt'])) ||
+        (get(/databases/$(database)/documents/artistPages/$(artistId)).data.ownerId == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['superfanCertified', 'superfanCertifiedAt', 'superfanExpiresAt', 'updatedAt']))
+      );
+      allow delete: if request.auth != null && (
+        isAdmin() || request.auth.uid == fanUid ||
+        get(/databases/$(database)/documents/artistPages/$(artistId)).data.ownerId == request.auth.uid
+      );
+    }
+
+    match /organizerPages/{organizerId} {
+      allow get, list: if resource.data.eligibilityStatus == 'approved'
+        || (request.auth != null && resource.data.ownerId == request.auth.uid)
+        || isAdmin();
+      allow create: if request.auth != null
+        && request.resource.data.id == organizerId
+        && request.resource.data.ownerId == request.auth.uid
+        && (!('bannerUrl' in request.resource.data) || (request.resource.data.bannerUrl is string && request.resource.data.bannerUrl.size() <= 200000))
+        && (!('accentColor' in request.resource.data) || (request.resource.data.accentColor is string && (request.resource.data.accentColor == '' || request.resource.data.accentColor.matches('^#[0-9A-Fa-f]{6}$'))))
+        && (!('secondaryColor' in request.resource.data) || (request.resource.data.secondaryColor is string && (request.resource.data.secondaryColor == '' || request.resource.data.secondaryColor.matches('^#[0-9A-Fa-f]{6}$'))))
+        && (!('designThemeId' in request.resource.data) || (request.resource.data.designThemeId is string && request.resource.data.designThemeId in ['', 'pyramide_classique', 'halloween', 'zombie', 'volcan', 'neige', 'foret_tropicale', 'nature', 'gang', 'money', 'sport', 'barcelone_fc', 'real_madrid_fc', 'pyramide_blood', 'desert', 'ocean', 'pirate', 'simpson', 'formule_1', 'demon', 'animaux', 'tropical', 'pyramide_egypte', 'france_paris', 'bresil_rio', 'usa_new_york', 'japon_tokyo', 'angleterre_london', 'cote_divoire_abidjan']))
+        && (!('designThemeMode' in request.resource.data) || request.resource.data.designThemeMode in ['day', 'night'])
+        && (!('designYear' in request.resource.data) || request.resource.data.designYear is number)
+        && (!('isCertified' in request.resource.data) || request.resource.data.isCertified is bool)
+        && (!('certificationStatus' in request.resource.data) || request.resource.data.certificationStatus in ['none', 'pending', 'approved', 'rejected'])
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if request.auth != null
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.ownerId == resource.data.ownerId
+        && (!('bannerUrl' in request.resource.data) || (request.resource.data.bannerUrl is string && request.resource.data.bannerUrl.size() <= 200000))
+        && (!('accentColor' in request.resource.data) || (request.resource.data.accentColor is string && (request.resource.data.accentColor == '' || request.resource.data.accentColor.matches('^#[0-9A-Fa-f]{6}$'))))
+        && (!('secondaryColor' in request.resource.data) || (request.resource.data.secondaryColor is string && (request.resource.data.secondaryColor == '' || request.resource.data.secondaryColor.matches('^#[0-9A-Fa-f]{6}$'))))
+        && (!('designThemeId' in request.resource.data) || (request.resource.data.designThemeId is string && request.resource.data.designThemeId in ['', 'pyramide_classique', 'halloween', 'zombie', 'volcan', 'neige', 'foret_tropicale', 'nature', 'gang', 'money', 'sport', 'barcelone_fc', 'real_madrid_fc', 'pyramide_blood', 'desert', 'ocean', 'pirate', 'simpson', 'formule_1', 'demon', 'animaux', 'tropical', 'pyramide_egypte', 'france_paris', 'bresil_rio', 'usa_new_york', 'japon_tokyo', 'angleterre_london', 'cote_divoire_abidjan']))
+        && (!('designThemeMode' in request.resource.data) || request.resource.data.designThemeMode in ['day', 'night'])
+        && (!('designYear' in request.resource.data) || request.resource.data.designYear is number)
+        && (!('isCertified' in request.resource.data) || request.resource.data.isCertified is bool)
+        && (!('certificationStatus' in request.resource.data) || request.resource.data.certificationStatus in ['none', 'pending', 'approved', 'rejected'])
+        && request.resource.data.updatedAt == request.time
+        && (isAdmin() || resource.data.ownerId == request.auth.uid);
+      allow delete: if request.auth != null && (isAdmin() || resource.data.ownerId == request.auth.uid);
+    }
+
+    match /organizerPages/{organizerId}/announcements/{announcementId} {
+      allow get, list: if true;
+      allow create: if request.auth != null
+        && request.resource.data.organizerId == organizerId
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if request.auth != null
+        && request.resource.data.updatedAt == request.time
+        && (
+          isAdmin() ||
+          resource.data.ownerId == request.auth.uid ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount', 'viewsCount', 'commentsCount', 'sharesCount', 'updatedAt'])
+        );
+      allow delete: if request.auth != null && (isAdmin() || resource.data.ownerId == request.auth.uid);
+    }
+
+    match /organizerPages/{organizerId}/announcements/{announcementId}/comments/{commentId} {
+      allow get, list: if request.auth != null;
+      allow create: if request.auth != null
+        && request.resource.data.announcementId == announcementId
+        && request.resource.data.organizerId == organizerId
+        && request.resource.data.authorUid == request.auth.uid
+        && request.resource.data.content is string
+        && request.resource.data.content.size() >= 1
+        && request.resource.data.content.size() <= 600
+        && request.resource.data.createdAt == request.time;
+      allow update: if request.auth != null && (
+        isAdmin() ||
+        (resource.data.authorUid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['content', 'editedAt'])
+          && request.resource.data.content is string
+          && request.resource.data.content.size() >= 1
+          && request.resource.data.content.size() <= 600
+          && request.resource.data.editedAt == request.time)
+      );
+      allow delete: if request.auth != null && (isAdmin() || resource.data.authorUid == request.auth.uid);
+    }
+
+    match /{path=**}/announcements/{announcementId} {
+      allow get, list: if true;
+    }
+
+    match /works/{workId} {
+      allow get, list: if true;
+      allow create: if request.auth != null
+        && request.resource.data.id == workId
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.workType in ['single', 'mixtape', 'album', 'clip']
+        && request.resource.data.priceFcfa is number && request.resource.data.priceFcfa >= 50
+        && request.resource.data.transactionNumber is string
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if request.auth != null
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.updatedAt == request.time
+        && (
+          isAdmin() ||
+          resource.data.ownerId == request.auth.uid ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['streamsCount', 'salesCount', 'viewsCount', 'likesCount', 'ratingSum', 'ratingCount', 'updatedAt'])
+        );
+      allow delete: if request.auth != null && (isAdmin() || resource.data.ownerId == request.auth.uid);
+    }
+
+    match /works/{workId}/ratings/{userId} {
+      allow get, list: if true;
+      allow create, update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.uid == userId
+        && request.resource.data.workId == workId
+        && request.resource.data.score is number
+        && request.resource.data.score >= 1
+        && request.resource.data.score <= 5
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if request.auth != null && (request.auth.uid == userId || isAdmin());
+    }
+
+    match /transactions/{txId} {
+      allow get, list: if request.auth != null && (
+        isAdmin() ||
+        resource.data.buyerUid == request.auth.uid ||
+        resource.data.artistOwnerId == request.auth.uid
+      );
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasAll(['buyerUid', 'txType', 'operator', 'grossAmountFcfa', 'operatorFeeFcfa', 'operatorFeePercent', 'groupedDiscountApplied', 'appRevenueFcfa', 'referenceCode', 'itemsCount', 'status', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['buyerUid', 'txType', 'operator', 'grossAmountFcfa', 'discountFcfa', 'superfanDiscountFcfa', 'operatorFeeFcfa', 'operatorFeePercent', 'groupedDiscountApplied', 'artistId', 'artistOwnerId', 'artistTransactionNumber', 'artistShareFcfa', 'artistSharePercent', 'productionName', 'productionTransactionNumber', 'productionShareFcfa', 'productionSharePercent', 'pyramideFeeFcfa', 'pyramideFeePercent', 'appRevenueFcfa', 'referenceCode', 'itemsCount', 'integritySeal', 'displayCurrency', 'gatewayProvider', 'status', 'createdAt'])
+        && (!('pyramideFeeFcfa' in request.resource.data) || (request.resource.data.pyramideFeeFcfa is number && request.resource.data.pyramideFeeFcfa >= 0))
+        && (!('pyramideFeePercent' in request.resource.data) || (request.resource.data.pyramideFeePercent is number && request.resource.data.pyramideFeePercent >= 0 && request.resource.data.pyramideFeePercent <= 10))
+        && request.resource.data.buyerUid == request.auth.uid
+        && request.resource.data.txType in ['work_purchase', 'artist_subscription', 'organizer_subscription', 'ad_free_pass', 'storage_extension']
+        && request.resource.data.operator in ['orange_money', 'mtn_momo', 'moov_money', 'wave', 'tmoney', 'flooz', 'telecel_cash', 'airtel_money', 'mpesa', 'opay', 'bank_card']
+        && (!('displayCurrency' in request.resource.data) || (request.resource.data.displayCurrency is string && request.resource.data.displayCurrency.size() <= 12))
+        && (!('gatewayProvider' in request.resource.data) || (request.resource.data.gatewayProvider is string && request.resource.data.gatewayProvider.size() <= 80))
+        && request.resource.data.grossAmountFcfa is number && request.resource.data.grossAmountFcfa > 0
+        && request.resource.data.status == 'completed'
+        && request.resource.data.createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    match /ads/{adId} {
+      allow get, list: if resource.data.active == true || isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.impressions == 0
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if request.auth != null
+        && request.resource.data.updatedAt == request.time
+        && (isAdmin() || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['impressions', 'updatedAt']));
+      allow delete: if isAdmin();
+    }
+
+    match /supportRequests/{requestId} {
+      allow get, list: if request.auth != null && (isAdmin() || resource.data.ownerId == request.auth.uid);
+      allow create: if request.auth != null
+        && request.resource.data.id == requestId
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isAdmin() && request.resource.data.updatedAt == request.time;
+      allow delete: if request.auth != null && (isAdmin() || resource.data.ownerId == request.auth.uid);
+    }
+
+    function isValidRadioVoiceCall(data, callId) {
+      return data.keys().hasAll(['id', 'callerUid', 'callerName', 'hostDuo', 'costFcfa', 'durationSeconds', 'country', 'referenceCode', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'callerUid', 'callerName', 'hostDuo', 'costFcfa', 'durationSeconds', 'country', 'referenceCode', 'transcriptSummary', 'status', 'createdAt'])
+        && data.id is string
+        && data.id == callId
+        && data.callerUid is string
+        && data.callerUid == request.auth.uid
+        && data.callerName is string
+        && data.callerName.size() >= 1
+        && data.callerName.size() <= 100
+        && data.hostDuo is string
+        && data.hostDuo.size() >= 2
+        && data.hostDuo.size() <= 120
+        && data.costFcfa == 100
+        && data.durationSeconds is number
+        && data.durationSeconds >= 10
+        && data.durationSeconds <= 90
+        && data.country == "Côte d'Ivoire"
+        && data.referenceCode is string
+        && data.referenceCode.size() >= 6
+        && data.referenceCode.size() <= 60
+        && (!('transcriptSummary' in data) || (data.transcriptSummary is string && data.transcriptSummary.size() <= 1000))
+        && data.status in ['ringing', 'live', 'completed'];
+    }
+
+    match /radioDedications/{callId} {
+      allow get: if request.auth != null && isValidId(callId) && (isAdmin() || resource.data.callerUid == request.auth.uid);
+      allow list: if isAdmin() || (request.auth != null && resource.data.callerUid == request.auth.uid);
+      allow create: if request.auth != null
+        && isValidId(callId)
+        && isValidRadioVoiceCall(request.resource.data, callId)
+        && request.resource.data.createdAt == request.time;
+      allow update: if request.auth != null
+        && isValidId(callId)
+        && (isAdmin() || resource.data.callerUid == request.auth.uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'durationSeconds', 'transcriptSummary'])
+        && request.resource.data.status in ['ringing', 'live', 'completed']
+        && request.resource.data.durationSeconds is number
+        && request.resource.data.durationSeconds >= 0
+        && request.resource.data.durationSeconds <= 90
+        && (!('transcriptSummary' in request.resource.data) || (request.resource.data.transcriptSummary is string && request.resource.data.transcriptSummary.size() <= 1000));
+      allow delete: if request.auth != null && isValidId(callId) && (isAdmin() || resource.data.callerUid == request.auth.uid);
+    }
+
+    // Vitrine Certification Disc (Or, Platine, Diamant) : visible par tous, attribution réservée à PY bLOOd
+    match /discCertifications/{certId} {
+      allow get, list: if true;
+      allow create, update: if isAdmin()
+        && isValidId(certId)
+        && request.resource.data.id == certId
+        && request.resource.data.tier in ['or', 'platine', 'diamant']
+        && request.resource.data.artistId is string
+        && request.resource.data.projectTitle is string
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    // Espaces IA de l'Administration Pyramide bL💿📀d : accès exclusif au Fondateur / Super Admin
+    match /executiveWorkspaces/{memberId}/{subCollection}/{itemId} {
+      allow get, list, create, update, delete: if isAdmin()
+        && isValidId(memberId)
+        && subCollection in ['messages', 'plans', 'notes', 'statements'];
+    }
+
+    // Postes d'agents réels (5 par Direction) : page de service dédiée par lien unique, SANS accès à PY bLOOd
+    match /staffAgents/{agentId} {
+      allow get: if isValidId(agentId);
+      allow list, create, delete: if isAdmin();
+      allow update: if isValidId(agentId) && (
+        isAdmin() || (
+          resource.data.active == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'gmail', 'whatsapp', 'telegram', 'phone', 'connectedAt', 'updatedAt'
+          ])
+          && (!('gmail' in request.resource.data) || (request.resource.data.gmail is string && request.resource.data.gmail.size() <= 140))
+          && (!('whatsapp' in request.resource.data) || (request.resource.data.whatsapp is string && request.resource.data.whatsapp.size() <= 60))
+          && (!('telegram' in request.resource.data) || (request.resource.data.telegram is string && request.resource.data.telegram.size() <= 80))
+          && (!('phone' in request.resource.data) || (request.resource.data.phone is string && request.resource.data.phone.size() <= 40))
+          && (!('connectedAt' in request.resource.data) || (request.resource.data.connectedAt is string && request.resource.data.connectedAt.size() <= 50))
+          && request.resource.data.updatedAt == request.time
+        )
+      );
+    }
+
+    // Coffre de gestion des contrats (Direction IA, Professionnels, Agents personnels) : Fondateur seul
+    match /executiveContracts/{contractId} {
+      allow get, list, create, update, delete: if isAdmin() && isValidId(contractId);
+    }
+
+    // Photos / avatars personnalisés des 8 administrateurs de la Direction PY bLOOd : Fondateur seul
+    match /executiveProfiles/{memberId} {
+      allow get, list, create, update, delete: if isAdmin() && isValidId(memberId);
+    }
+
+    // Mode Réunion & Planning de la Direction PY bLOOd : Fondateur seul
+    match /executiveMeetings/{meetingId} {
+      allow get, list, create, update, delete: if isAdmin() && isValidId(meetingId);
+
+      match /messages/{messageId} {
+        allow get, list, create, update, delete: if isAdmin() && isValidId(meetingId) && isValidId(messageId);
+      }
+    }
+
+    // Avis vérifiés en direct des fans d'Afrique de l'Ouest (publics en lecture, 1 avis par compte authentifié)
+    function isValidFanReview(data, reviewId) {
+      return data.keys().hasAll(['id', 'uid', 'displayName', 'country', 'rating', 'comment', 'verifiedAccount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'uid', 'displayName', 'country', 'city', 'rating', 'comment', 'favoriteFeature', 'verifiedAccount', 'createdAt', 'updatedAt'])
+        && data.id is string
+        && data.id == reviewId
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && reviewId == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 2
+        && data.displayName.size() <= 80
+        && data.country in ["Côte d'Ivoire", 'Mali', 'Burkina Faso', 'Guinée', 'Ghana', 'Cameroun', 'Congo RD', 'Sénégal', 'Nigeria', 'Togo', 'Bénin']
+        && (!('city' in data) || (data.city is string && data.city.size() <= 60))
+        && data.rating is number
+        && data.rating >= 1
+        && data.rating <= 5
+        && data.comment is string
+        && data.comment.size() >= 10
+        && data.comment.size() <= 500
+        && (!('favoriteFeature' in data) || data.favoriteFeature in ['Boutique', 'Galerie PY', 'Pages', 'Radio PY'])
+        && data.verifiedAccount is bool
+        && data.verifiedAccount == (request.auth.token.email_verified == true);
+    }
+
+    match /fanReviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if true;
+      allow create: if request.auth != null
+        && isValidId(reviewId)
+        && isValidFanReview(request.resource.data, reviewId)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if request.auth != null
+        && isValidId(reviewId)
+        && resource.data.uid == request.auth.uid
+        && isValidFanReview(request.resource.data, reviewId)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName', 'country', 'city', 'rating', 'comment', 'favoriteFeature', 'verifiedAccount', 'updatedAt'
+        ]);
+      allow delete: if request.auth != null
+        && isValidId(reviewId)
+        && (resource.data.uid == request.auth.uid || isAdmin());
+    }
+  }
+}

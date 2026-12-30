@@ -1,0 +1,37 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Médias Pyramide (audios, clips, pochettes, logos) stockés par propriétaire
+    match /pyramide_media/{userId}/{allPaths=**} {
+      // Lecture publique pour afficher les pochettes, logos, extraits et œuvres publiées
+      allow read: if true;
+
+      // Envoi réservé au propriétaire connecté (audio, vidéo ou image uniquement, max 500 Mo par fichier)
+      allow create, update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.size > 0
+        && request.resource.size <= 500 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('audio/.*')
+          || request.resource.contentType.matches('video/.*')
+          || request.resource.contentType.matches('image/(png|jpeg|jpg|webp|gif|svg\\+xml)')
+        );
+
+      // Suppression réservée au propriétaire ou au Super Admin vérifié
+      allow delete: if request.auth != null
+        && (
+          request.auth.uid == userId
+          || (
+            request.auth.token.email == 'mohamedys044@gmail.com'
+            && request.auth.token.email_verified == true
+          )
+        );
+    }
+
+    // Tout autre chemin est fermé par défaut
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

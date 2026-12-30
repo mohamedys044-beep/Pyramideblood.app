@@ -1,0 +1,8 @@
+{
+  "name": "Pyramideblood.com ",
+  "description": "Pyramide (« Soutenons aux max nos artistes. ») est une application Web et PWA (Progressive Web App) installable sur téléphone et ordinateur, conçue exclusivement pour l’Afrique de l’Ouest afin de connecter artistes, maisons de production, organisateurs d’événements, entreprises et fans autour d’une économie musicale directe et transparente.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
